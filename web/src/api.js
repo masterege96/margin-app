@@ -44,6 +44,22 @@ export function createApi(sb) {
   }
 
   return {
+    async getProfile(userId) {
+      const row = must(await sb.from('profiles').select('display_name,job_title').eq('user_id', userId).maybeSingle());
+      return row || { display_name: '', job_title: '' };
+    },
+
+    /** Create or update the signed-in user's profile. Only the user's own row is reachable (RLS). */
+    async saveProfile(userId, input) {
+      const display_name = String(input.display_name ?? '').trim();
+      const job_title = String(input.job_title ?? '').trim();
+      if (display_name.length > 80 || job_title.length > 80) throw new Error('Name and title must be 80 characters or fewer.');
+      const existing = must(await sb.from('profiles').select('user_id').eq('user_id', userId).maybeSingle());
+      if (existing) must(await sb.from('profiles').update({ display_name, job_title }).eq('user_id', userId).select('user_id').single());
+      else must(await sb.from('profiles').insert({ user_id: userId, display_name, job_title }).select('user_id').single());
+      return { display_name, job_title };
+    },
+
     async listWorkspaces() {
       return must(await sb.from('workspaces').select('id,name,currency').order('created_at'));
     },

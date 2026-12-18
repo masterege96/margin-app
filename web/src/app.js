@@ -88,6 +88,7 @@ export async function startApp(user) {
   renderLoading('Opening your workspace…');
   try {
     state.workspaces = await api.listWorkspaces();
+    state.profile = await api.getProfile(user.id);
   } catch (e) {
     renderSignIn('signin', e.message);
     return;
@@ -113,7 +114,7 @@ export async function startApp(user) {
 }
 
 export function stopApp(message = '') {
-  Object.assign(state, { user: null, workspaces: [], workspace: null, clients: [], jobs: [], costs: [], route: 'overview' });
+  Object.assign(state, { user: null, profile: { display_name: '', job_title: '' }, workspaces: [], workspace: null, clients: [], jobs: [], costs: [], route: 'overview' });
   closeModal();
   renderSignIn('signin', message);
 }
@@ -205,6 +206,16 @@ async function handleSubmit(form) {
         if (error) throw error;
       }
       break; // onAuthStateChange opens the app
+    }
+    case 'profileForm': {
+      const fd = new FormData(form);
+      const display_name = String(fd.get('display_name') || '').trim();
+      const job_title = String(fd.get('job_title') || '').trim();
+      if (display_name.length > 80 || job_title.length > 80) throw new InputError('Name and title must be 80 characters or fewer.');
+      state.profile = await api.saveProfile(state.user.id, { display_name, job_title });
+      render();
+      toast('Profile saved.');
+      break;
     }
     case 'workspaceForm': {
       const name = String(new FormData(form).get('name') || '').trim();

@@ -1,6 +1,7 @@
 // Single in-memory app state. Data arrays are refreshed from Supabase after every write.
 export const state = {
   user: null,
+  profile: { display_name: '', job_title: '' },
   workspaces: [],
   workspace: null,
   clients: [],
