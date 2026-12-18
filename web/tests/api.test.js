@@ -110,3 +110,24 @@ describe('sample data', () => {
     expect(s.costs).toHaveLength(0);
   });
 });
+
+describe('profile', () => {
+  it('returns an empty profile before one is saved', async () => {
+    expect(await api.getProfile('u1')).toEqual({ display_name: '', job_title: '' });
+  });
+
+  it('creates then updates the profile', async () => {
+    await api.saveProfile('u1', { display_name: '  Ada  ', job_title: 'Lead' });
+    await api.saveProfile('u1', { display_name: 'Ada L', job_title: 'Director' });
+    expect(await api.getProfile('u1')).toEqual({ display_name: 'Ada L', job_title: 'Director' });
+    expect(sb._db.profiles).toHaveLength(1);
+  });
+
+  it('rejects over-long values and hides other users profiles', async () => {
+    await expect(api.saveProfile('u1', { display_name: 'x'.repeat(81) })).rejects.toThrow();
+    await api.saveProfile('u1', { display_name: 'Ada' });
+    sb._user = { id: 'u2', email: 'b@agency.test' };
+    expect(await api.getProfile('u1')).toEqual({ display_name: '', job_title: '' });
+    await expect(api.saveProfile('u1', { display_name: 'Evil' })).rejects.toThrow();
+  });
+});

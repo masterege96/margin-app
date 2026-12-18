@@ -5,6 +5,7 @@
 
 export const COLUMNS = {
   workspaces: ['id', 'name', 'currency', 'created_by', 'created_at', 'updated_at'],
+  profiles: ['user_id', 'display_name', 'job_title', 'created_at', 'updated_at'],
   clients: ['id', 'workspace_id', 'code', 'name', 'notes', 'created_at', 'updated_at'],
   jobs: ['id', 'workspace_id', 'client_id', 'title', 'revenue_micro', 'status', 'job_date', 'invoice_ref', 'notes', 'created_by', 'created_at', 'updated_at', 'is_sample'],
   cost_entries: [
@@ -24,6 +25,7 @@ function defaults(table, user) {
   const now = new Date(Date.now() + seq).toISOString();
   const base = { id: uuid(), created_at: now, updated_at: now };
   switch (table) {
+    case 'profiles': return { user_id: user, display_name: '', job_title: '', created_at: base.created_at, updated_at: base.updated_at };
     case 'workspaces': return { ...base, currency: 'USD', created_by: user };
     case 'clients': return { ...base, name: '', notes: '' };
     case 'jobs': return { ...base, revenue_micro: 0, status: 'in_progress', job_date: today(), invoice_ref: '', notes: '', created_by: user, is_sample: false };
@@ -44,6 +46,10 @@ function validate(db, table, row) {
     if (row[col] == null || row[col] === '') return fail(`null value in column "${col}" of relation "${table}"`, '23502');
   }
   const find = (t, id) => db[t].find((r) => r.id === id);
+  if (table === 'profiles') {
+    if (row.display_name.length > 80 || row.job_title.length > 80) return fail('profiles_length_check');
+    if (db.profiles.some((p) => p !== row && p.user_id === row.user_id)) return fail('duplicate key value violates unique constraint "profiles_pkey"', '23505');
+  }
   if (table === 'workspaces' && row.currency !== 'USD') return fail('currency must be USD');
   if (table === 'clients' && db.clients.some((c) => c.id !== row.id && c.workspace_id === row.workspace_id && c.code === row.code)) {
     return fail('duplicate key value violates unique constraint "clients_workspace_id_code_key"', '23505');
@@ -155,7 +161,11 @@ class Query {
     if (!this.sb._user) return { data: null, error: fail('permission denied (not signed in)', '42501') };
     const db = this.sb._db;
     const rows = db[this.table];
-    const match = rows.filter((r) => this.filters.every((f) => f(r)));
+    // Row-level security: profiles are visible and writable only by their owner.
+    if (this.table === 'profiles' && this.op === 'insert' && this.payload.some((r) => r.user_id && r.user_id !== this.sb._user.id)) {
+      return { data: null, error: fail('new row violates row-level security policy for table "profiles"', '42501') };
+    }
+    const match = rows.filter((r) => this.filters.every((f) => f(r)) && (this.table !== 'profiles' || r.user_id === this.sb._user.id));
 
     if (this.op === 'select') {
       const sorted = [...match].sort((a, b) => {
@@ -214,7 +224,7 @@ export function createFakeSupabase({ user = null } = {}) {
   const listeners = new Set();
   const emit = (event) => listeners.forEach((fn) => fn(event, sb._user ? { user: sb._user } : null));
   const sb = {
-    _db: { workspaces: [], clients: [], jobs: [], cost_entries: [] },
+    _db: { profiles: [], workspaces: [], clients: [], jobs: [], cost_entries: [] },
     _user: user,
     from: (table) => new Query(sb, table),
     auth: {
